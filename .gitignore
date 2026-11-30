@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# Personal notes about a local ROM collection
+ROMSET_ANALYSIS.md

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Arkad
+GenericName=Arcade Launcher
+Comment=Browse and play your MAME arcade games
+Exec=arkad
+Icon=io.github.tobcro.Arkad
+Terminal=false
+Type=Application
+Categories=Game;Emulator;ArcadeGame;GTK;GNOME;
+Keywords=mame;arcade;emulator;retro;roms;
+StartupNotify=true
