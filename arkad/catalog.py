@@ -16,6 +16,8 @@ from .config import CACHE_DIR
 
 ProgressFn = Callable[[str, float | None], None]
 
+CACHE_FORMAT = 2
+
 
 def split_title(description: str) -> tuple[str, str]:
     """'1943: The Battle of Midway (Euro)' -> ('1943: The Battle of Midway', 'Euro')."""
@@ -80,7 +82,8 @@ class Game(GObject.Object):
 
 def _load_machines(binary: str, version: str, progress: ProgressFn) -> list[dict]:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache = CACHE_DIR / f"machines-{version}.json"
+    # Bump CACHE_FORMAT when the fields read from -listxml change, so old caches are rebuilt.
+    cache = CACHE_DIR / f"machines-{version}-v{CACHE_FORMAT}.json"
     if cache.exists():
         try:
             return json.loads(cache.read_text())

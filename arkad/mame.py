@@ -83,7 +83,11 @@ def _machine_to_dict(m: ET.Element) -> dict | None:
         # Nothing to verify/supply; not something a ROM folder adds.
         return None
     # ROMs MAME can live without: optional dumps and non-default BIOS choices.
-    default_bios = next((b.get("name") for b in m.findall("biosset") if b.get("default") == "yes"), None)
+    # MAME boots the BIOS marked default, or the first one listed when none is marked
+    # (e.g. Sega ST-V). Files for that BIOS are required; the other choices are optional.
+    biossets = m.findall("biosset")
+    default_bios = next((b.get("name") for b in biossets if b.get("default") == "yes"),
+                        biossets[0].get("name") if biossets else None)
     optional = sorted(
         r.get("name")
         for r in m.findall("rom")
