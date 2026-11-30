@@ -1,68 +1,178 @@
 # Arkad
 
-A retro arcade launcher for MAME, built for GNOME. The window chrome is stock GTK 4 and libadwaita, so it follows your light/dark mode, accent color and the GNOME HIG. The library inside looks like a wall of glowing CRT screens.
+**Insert coin. Your MAME collection, in a launcher that actually fits on GNOME.**
 
-## Running
+Arkad is a MAME launcher for GNOME. Point it at your ROM folder and it shows
+every game as a glowing little arcade screen, tells you straight away which ones
+will run, and starts them with one click. The window is stock GTK 4 and
+libadwaita, so it looks like it belongs on your desktop. The games inside look
+like they belong in an arcade.
 
-Requirements (all in Ubuntu's archive):
+> [!NOTE]
+> **Made with AI.** Arkad was built in collaboration with
+> [Claude Code](https://claude.com/claude-code), Anthropic's AI coding
+> assistant. I came up with the ideas, tried every change on my own desktop and
+> sent it back when it wasn't right; Claude wrote most of the code. If you'd
+> rather keep your arcade free of AI-written code, no hard feelings, this is
+> your exit sign. 👋
+
+![Arkad showing the 1980s, with Galaga selected](docs/hero.png)
+
+## Why Arkad?
+
+You have a folder with thousands of zip files called things like `sf2.zip`,
+`bublbobl.zip` and `1943kai.zip`. Somewhere in there are the games you played
+after school. Finding them shouldn't mean squinting at short names in a
+terminal, and starting one shouldn't mean guessing whether your set still
+matches your MAME.
+
+Most MAME front-ends are built for cabinets and TVs, or they look like a
+spreadsheet from 2003. Arkad is for sitting at your desktop, scrolling through
+the decades and going "oh, *that* one".
+
+## What you get
+
+- **It knows what will actually run.** Arkad checks your whole folder with MAME
+  in about ten seconds and puts a light on every game: green for ready, amber
+  for "starts, but some ROMs don't match", red for "won't start".
+- **One card per game.** Japanese, US and bootleg versions fold into a single
+  card. If the original set is broken but a variant works, the card starts the
+  one that works.
+- **Pictures you'll recognize.** Title screens and gameplay shots from
+  [Arcade Database](https://adb.arcadeitalia.net) by motoschifo. The details
+  screen flips between them like an arcade attract loop.
+- **Favorites, recently played, decades and search.** Start typing anywhere to
+  search.
+- **Your saves stay put.** Settings, high scores and snapshots go in your home
+  folder, never into the ROM folder. Coming from MAME on Windows? Your old
+  settings and high scores are imported on the first scan.
+
+### Cheats, without the menus
+
+Open **Choose Cheats** for a game, flip the switches you want (infinite lives,
+free play) or pick from a dropdown (starting stage, character). Arkad
+remembers your picks per game and switches them on by itself when the game
+starts. Games with cheats on get a yellow **CHEATS** badge. Cheats come from the
+`cheat.7z` or `cheat/` folder you already have.
+
+![Street Fighter II with three cheats on](docs/cheats.png)
+
+### Tells you why a game won't start
+
+ROM sets are made for one MAME version, and your distribution ships a newer
+one. Most of an older set still runs: a MAME 0.209 set on MAME 0.289 had about
+9,200 arcade games ready to play. The games that don't run show up under
+**Won't Start**, with the exact files MAME is missing, so you know what to
+update.
+
+Arkad follows MAME's real launch rules here, not just `mame -verifyroms`.
+Neo-Geo games missing only the optional UniBIOS, for example, count as
+playable, because they are.
+
+![The Won't Start view explaining that 1943 needs a file added after MAME 0.209](docs/wontstart.png)
+
+### Dark or light, like the rest of GNOME
+
+Arkad follows your style and accent color. The arcade screens stay dark either
+way, because CRTs were.
+
+![Arkad in light style](docs/light.png)
+
+### Small windows too
+
+Make the window narrow and the side panels fold away, down to phone width.
+
+<p align="center"><img src="docs/narrow.png" alt="Arkad in a narrow window, one game per row" width="320"></p>
+
+## Settings
+
+Under **Preferences**:
+
+- **MAME Folder.** The folder that *contains* `roms/`, so Arkad also finds
+  `samples/`, `artwork/` and `cheat/`.
+- **Show Regional Variants** and **Show Games That Don't Work Yet**.
+- **Fullscreen** and **Screen Filter** (MAME's CRT and LCD shaders).
+- **Game Pictures**: turn downloads off, or stop the slow background fetch of
+  the whole library, and see or clear what's been downloaded.
+
+Keys: <kbd>Enter</kbd> plays, <kbd>Ctrl</kbd>+<kbd>F</kbd> searches,
+<kbd>Ctrl</kbd>+<kbd>D</kbd> toggles a favorite, <kbd>F5</kbd> rescans.
+In a game: <kbd>5</kbd> inserts a coin, <kbd>1</kbd> starts,
+<kbd>Tab</kbd> opens MAME's menu, <kbd>F12</kbd> takes a snapshot (which
+becomes the game's picture in Arkad), <kbd>Esc</kbd> quits back to Arkad.
+
+## Install
+
+Arkad is tested on Ubuntu 26.10 with MAME 0.289. You need MAME and GTK 4 with
+libadwaita for Python, all in Ubuntu's archive:
 
 ```bash
 sudo apt install mame mame-tools python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
 ```
 
-Run from the source folder:
+Then clone and install it for your user (no root needed, adds Arkad to
+Activities):
+
+```bash
+git clone https://github.com/tobcro/arkad.git
+```
+
+```bash
+cd arkad && ./install.sh
+```
+
+On first start Arkad looks for MAME folders on your drives and in your home
+folder, or you can pick one yourself. Arkad doesn't include any ROMs or game
+pictures; bring your own ROMs.
+
+## Develop
+
+Run it straight from the source folder:
 
 ```bash
 python3 -m arkad
 ```
 
-Or install for your user (adds Arkad to Activities, no root needed):
-
-```bash
-./install.sh
-```
-
-On first start Arkad looks for MAME folders on mounted drives and in your home folder, or you can pick one. Point it at the folder that *contains* `roms/` so it also finds `samples/`, `artwork/` and `cheat/`.
-
-## What it does
-
-- **Knows what will actually run.** On every scan it runs `mame -verifyroms` on the folder (about 10 seconds for 12k zips) and sorts each set into *ready*, *ROM warnings* (starts, but MAME warns about checksums) or *won't start*. That last one follows MAME's own launch rule: a required file is missing. Missing optional BIOS files (such as Neo-Geo's UniBIOS) don't count against a game.
-- **One card per game.** Regional versions and bootlegs fold into one card. If the original set is broken but a variant works, the card launches the working variant. The *Version* picker switches between them.
-- **Explains failures.** The *Won't Start* view lists every broken set with the exact files MAME is missing.
-- Favorites, recently played, decades, search (start typing anywhere), sorting.
-- **Game pictures** (title screens and gameplay shots) from [Arcade Database](https://adb.arcadeitalia.net) by motoschifo, so you can spot the games you remember. The details screen alternates between them like an arcade attract loop. Arkad fetches what's on screen first, then your favorites and recent games, then (optional) the rest of the library slowly in the background. It uses one connection with pauses between requests, and backs off for an hour if the server asks it to. Everything is cached in `~/.cache/arkad/media` (about 27 KB per game) and never redistributed. Your own F12 snapshots take priority. You can turn it off in Preferences.
-- **Per-game cheats.** Open *Cheats* in a game's details and flip the switches (infinite lives, free play) or pick from dropdowns (starting stage, character). Your picks are saved per game and switch on by themselves at boot. Games with cheats on get a yellow CHEATS badge. One-time cheats such as "finish this round now" stay in MAME's in-game menu (Tab → Plugin Options → Cheat). Cheats come from `cheat/*.xml` or `cheat.7z` in your MAME folder.
-- Fullscreen or windowed, optional BGFX CRT/LCD shaders.
-- Press **F12** in a game to take a snapshot. It becomes that game's picture in Arkad.
-- Saves MAME config, NVRAM (high scores), snapshots and cheat files to `~/.local/share/arkad`, never into the ROM folder. On first scan it imports the `cfg/` and `nvram/` folders from a Windows MAME install.
-
-Keys: `Enter` plays, `Ctrl+F` searches, `Ctrl+D` toggles a favorite, `F5` rescans, `Ctrl+,` opens Preferences.
-
-## Code layout
-
-| File | Purpose |
+| File | What it does |
 |---|---|
-| `arkad/mame.py` | Finding MAME, parsing `-listxml`, verifying ROMs, the launch rules and command line |
-| `arkad/cheats.py` | Cheat index (from XML / `cheat.7z`) and the `arkad_cheats` MAME plugin that switches picked cheats on at boot |
-| `arkad/scraper.py` | Polite picture downloader for Arcade Database (one connection, priority queue, cache, back-off) |
-| `arkad/sevenzip.py` | A small LZMA-only 7-Zip reader so `cheat.7z` works without extra tools |
-| `arkad/catalog.py` | Joins MAME's machine list with the folder, caches both, groups families |
+| `arkad/mame.py` | Finds MAME, reads its machine list, verifies ROMs, builds the launch command |
+| `arkad/catalog.py` | Joins MAME's machine list with your folder, groups variants, caches both |
+| `arkad/cheats.py` | Cheat index and the small MAME plugin that switches picked cheats on |
+| `arkad/scraper.py` | The picture downloader for Arcade Database |
+| `arkad/sevenzip.py` | A tiny 7-Zip reader, so `cheat.7z` works without extra tools |
 | `arkad/window.py` | The UI |
-| `arkad/style.css` | The retro look (CRT screens, scanlines, neon, blinking INSERT COIN) |
-| `arkad/config.py` | Settings in `~/.config/arkad/settings.json` |
+| `arkad/style.css` | The arcade look: CRT screens, scanlines, neon, blinking INSERT COIN |
 
-Caches live in `~/.cache/arkad` and are rebuilt when MAME's version or the ROM folder changes.
+Caches live in `~/.cache/arkad`, settings in `~/.config/arkad` and saves in
+`~/.local/share/arkad`.
 
----
+## Game pictures, politely
 
-## Using an older ROM set
+Arcade Database is run by one person and asks scrapers to go easy. Arkad uses
+one connection at a time with pauses in between. It fetches what's on screen
+first, then your favorites, then (if you let it) the rest of your library over
+a few hours. It backs off for an hour if the server asks it to. Every picture
+is downloaded once and kept on your computer, about 27 KB per game. Your own
+F12 snapshots always win.
 
-ROM sets are tied to the MAME version they were made for, and distributions ship a recent MAME. Arkad handles a mismatch gracefully:
+All game names and pictures belong to their respective owners. They're fetched
+for your personal use and never redistributed, which is also why the
+screenshots above show Arkad's own title art instead.
 
-- Most of an older set runs as-is on a newer MAME. In testing, a MAME 0.209 set on MAME 0.289 had about 9,200 working arcade machines ready to play.
-- Games that need files added or re-dumped since your set was made show up under **Won't Start**, listing the exact missing files. A ROM manager can rebuild just those sets for your MAME version.
-- `mame -verifyroms` flags many sets as "bad" that still run, for example Neo-Geo games missing only the optional UniBIOS. Arkad follows MAME's real launch rule (a *required* file is missing) instead.
+## Not done yet
+
+- Navigating Arkad itself with a gamepad. Games use your gamepad fine; the
+  launcher wants a keyboard or mouse.
+- A Flatpak.
+- Marquees, flyers and cabinet art. Arcade Database has them; Arkad only shows
+  title screens and gameplay so far.
 
 ## Credits
 
-Game pictures: scraping using Arcade Database by motoschifo (https://adb.arcadeitalia.net). All game names and images are the property of their respective owners. They are fetched for personal, informational use and stored only on your computer.
+Game pictures: scraping using
+[Arcade Database](https://adb.arcadeitalia.net) by motoschifo.
+Emulation by [MAME](https://www.mamedev.org) and its contributors.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
