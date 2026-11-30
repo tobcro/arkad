@@ -1,13 +1,14 @@
 """Game pictures from Arcade Database (https://adb.arcadeitalia.net) by motoschifo.
 
 Arcade Database asks scrapers to use one connection at a time, keep the load low and
-credit the source. It now bans clients that exceed its bandwidth limits. So this module:
+credit the source. It bans clients that exceed its bandwidth limits. So this module:
 
-- runs a single worker thread, one request at a time, with pauses between requests;
+- sends every request through ``adb``, which allows one request at a time from this
+  whole computer, keeps a gap between requests, and makes everyone wait 65 minutes
+  (even across restarts) after a refusal;
 - fetches what you are looking at first, then favorites/recent, then (optionally) the
   rest of the library slowly in the background;
-- caches every picture, and every miss, so nothing is downloaded twice;
-- backs off for an hour if the server signals overload.
+- caches every picture, and every miss, so nothing is downloaded twice.
 
 The pictures stay in ~/.cache/arkad/media and are never redistributed.
 """
@@ -18,28 +19,20 @@ import json
 import shutil
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections import OrderedDict
 from pathlib import Path
 from typing import Callable, Iterable
 
-from .config import VERSION
+from . import adb
+from .adb import SOURCE_NAME, SOURCE_URL  # noqa: F401  (re-exported for the UI)
 
-SOURCE_NAME = "Arcade Database by motoschifo"
-SOURCE_URL = "https://adb.arcadeitalia.net"
 ATTRIBUTION = f"Scraping using {SOURCE_NAME}"
 MEDIA_URL = SOURCE_URL + "/media/mame/machines/{name}/{kind}"
-USER_AGENT = f"Arkad/{VERSION} (MAME launcher for Linux)"
 
 KINDS = ("title", "ingame")
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
-FOREGROUND_GAP = 0.6  # seconds between requests for things on screen
-BACKGROUND_GAP = 3.0  # seconds between games when filling the library
 MISS_RECHECK = 30 * 24 * 3600  # look again for missing pictures after a month
-OVERLOAD_PAUSE = 65 * 60  # server said "too much": wait just over its one-hour ban
-OFFLINE_PAUSE = 10 * 60
 
 
 class MediaScraper:
@@ -61,7 +54,7 @@ class MediaScraper:
         self._priority: list[str] = []
         self._background: list[str] = []
         self._bg_pos = 0
-        self._paused_until = 0.0
+        self._paused_until = adb.paused_until()  # a pause from an earlier run still counts
         self._dirty = 0
         self._thread: threading.Thread | None = None
 
@@ -169,18 +162,25 @@ class MediaScraper:
                     wait = max(1.0, self._paused_until - time.time()) if time.time() < self._paused_until else None
                     self.cond.wait(timeout=wait)
                     continue
-            ok = self._fetch(name)
+            ok = self._fetch(name, background)
             if ok:
                 self.on_update(name)
-            time.sleep(BACKGROUND_GAP if background else FOREGROUND_GAP)
 
-    def _fetch(self, name: str) -> bool:
+    def _fetch(self, name: str, background: bool) -> bool:
         """Download every kind for one game. Returns False if interrupted by a pause."""
         result: dict = {"t": time.time()}
-        for i, kind in enumerate(KINDS):
-            if i:
-                time.sleep(FOREGROUND_GAP)
-            status, data = self._get(MEDIA_URL.format(name=name, kind=kind))
+        for kind in KINDS:
+            try:
+                status, data = adb.get(MEDIA_URL.format(name=name, kind=kind), background, "image/png")
+            except adb.Blocked as e:
+                with self.cond:
+                    self._paused_until = e.until
+                if e.first:
+                    self.on_paused(
+                        "Arcade Database isn't answering, probably limiting traffic. "
+                        f"Pictures resume at {time.strftime('%H:%M', time.localtime(e.until))}."
+                    )
+                return False
             if status == 200 and data.startswith(PNG_MAGIC):
                 target = self.dir / name / f"{kind}.png"
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -190,14 +190,7 @@ class MediaScraper:
                 result[kind] = True
             elif status in (404, 200):  # not there (or not an image)
                 result[kind] = False
-            elif status in (403, 429, 503, 509):
-                self._pause(OVERLOAD_PAUSE, "Arcade Database asked Arkad to slow down. Pictures resume in an hour.")
-                return False
-            elif status == 0:
-                self._pause(OFFLINE_PAUSE, "")
-                return False
-            else:
-                self._pause(5 * 60, "")
+            else:  # some other server error: skip this game for now, try it again later
                 return False
         with self.cond:
             self.index[name] = result
@@ -205,23 +198,6 @@ class MediaScraper:
             if self._dirty >= 25:
                 self._save_index_locked()
         return True
-
-    def _pause(self, seconds: float, message: str):
-        with self.cond:
-            self._paused_until = time.time() + seconds
-        if message:
-            self.on_paused(message)
-
-    @staticmethod
-    def _get(url: str) -> tuple[int, bytes]:
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/png"})
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                return resp.status, resp.read(4 * 1024 * 1024)
-        except urllib.error.HTTPError as e:
-            return e.code, b""
-        except (urllib.error.URLError, TimeoutError, OSError):
-            return 0, b""
 
     def _save_index_locked(self):
         if not self._dirty:

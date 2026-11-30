@@ -1082,7 +1082,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         )
         online = Adw.SwitchRow(title="Download Game Pictures", active=self.settings["online_pictures"])
         fill = Adw.SwitchRow(title="Fetch Pictures for the Whole Library",
-                             subtitle="Slowly in the background, to stay friendly to Arcade Database. Takes a few hours.",
+                             subtitle="Slowly in the background, to stay friendly to Arcade Database. A big library takes most of a day.",
                              active=self.settings["fetch_all_pictures"])
         fill.set_sensitive(online.get_active())
         games, size = self.scraper.stats()

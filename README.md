@@ -138,7 +138,8 @@ python3 -m arkad
 | `arkad/mame.py` | Finds MAME, reads its machine list, verifies ROMs, builds the launch command |
 | `arkad/catalog.py` | Joins MAME's machine list with your folder, groups variants, caches both |
 | `arkad/cheats.py` | Cheat index and the small MAME plugin that switches picked cheats on |
-| `arkad/scraper.py` | The picture downloader for Arcade Database |
+| `arkad/adb.py` | The only way Arkad talks to Arcade Database: one request at a time, pacing, back-off |
+| `arkad/scraper.py` | The picture downloader (what to fetch first, caching) |
 | `arkad/sevenzip.py` | A tiny 7-Zip reader, so `cheat.7z` works without extra tools |
 | `arkad/window.py` | The UI |
 | `arkad/style.css` | The arcade look: CRT screens, scanlines, neon, blinking INSERT COIN |
@@ -148,12 +149,20 @@ Caches live in `~/.cache/arkad`, settings in `~/.config/arkad` and saves in
 
 ## Game pictures, politely
 
-Arcade Database is run by one person and asks scrapers to go easy. Arkad uses
-one connection at a time with pauses in between. It fetches what's on screen
-first, then your favorites, then (if you let it) the rest of your library over
-a few hours. It backs off for an hour if the server asks it to. Every picture
-is downloaded once and kept on your computer, about 27 KB per game. Your own
-F12 snapshots always win.
+Arcade Database is run by one person, asks for one connection per computer, and
+temporarily bans clients that use too much bandwidth. Everything in Arkad that contacts
+it goes through one small module that:
+
+- allows **one request at a time from your whole computer**, even with several Arkad
+  windows or helper scripts running;
+- keeps at least 1 second between requests, and 5 seconds while it fills your library in
+  the background (a big library takes most of a day);
+- fetches what's on screen first, then your favorites, then (if you let it) the rest;
+- on any refusal or failure to connect, **stops for 65 minutes** and remembers that
+  across restarts, instead of knocking again, which would make a ban longer.
+
+Every picture is downloaded once and kept on your computer, about 27 KB per game. Your
+own F12 snapshots always win.
 
 All game names and pictures belong to their respective owners. They're fetched
 for your personal use and never redistributed, which is also why the
