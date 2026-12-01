@@ -64,6 +64,8 @@ class MediaScraper:
         self._done_session = 0
         self._last_error: str | None = None
         self._skip: set[str] = set()  # games that failed unexpectedly this session
+        # Pictures already on this computer (picture packs) are never fetched: (game, kind) -> True.
+        self.have_locally: Callable[[str, str], bool] = lambda name, kind: False
 
     # ---- Queries (UI thread) -------------------------------------------------------
 
@@ -71,7 +73,15 @@ class MediaScraper:
         p = self.dir / name / f"{kind}.png"
         return p if self.index.get(name, {}).get(kind) and p.exists() else None
 
+    def paused(self) -> bool:
+        return time.time() < max(self._paused_until, adb.paused_until())
+
+    def covered(self, name: str) -> bool:
+        return all(self.have_locally(name, k) for k in KINDS)
+
     def checked(self, name: str) -> bool:
+        if self.covered(name):
+            return True
         entry = self.index.get(name)
         if not entry:
             return False
@@ -214,6 +224,8 @@ class MediaScraper:
         with self.cond:
             self._current = (name, time.time())
         for kind in KINDS:
+            if self.have_locally(name, kind):
+                continue
             try:
                 status, data = adb.get(MEDIA_URL.format(name=name, kind=kind), background, "image/png")
             except adb.Blocked as e:

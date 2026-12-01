@@ -15,7 +15,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 import json
 
-from . import catalog, cheats, mame, scraper
+from . import catalog, cheats, localpics, mame, scraper
 from .catalog import Game
 from .config import CACHE_DIR, STATE_DIR, Settings
 
@@ -100,12 +100,15 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.current: Game | None = None
         self.running: dict[str, subprocess.Popen] = {}
         self._pic_cache: dict[str, list[str]] = {}
+        self._pic_sources: dict[str, set[str]] = {}  # game -> {"local", "online"}
         self.scraper = scraper.MediaScraper(
             CACHE_DIR,
             on_update=lambda name: GLib.idle_add(self._media_arrived, name),
             on_paused=lambda msg: GLib.idle_add(self.toast, msg),
         )
         self.scraper.configure(self.settings["online_pictures"], self.settings["fetch_all_pictures"])
+        self.local = localpics.LocalPictures()
+        self.scraper.have_locally = self._have_locally
         self.cheat_index = cheats.CheatIndex([])
         self.cheat_sources: list[Path] = []
         self._cheats_expanded = False
@@ -514,7 +517,11 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.st_detail.set_label(detail)
         self.st_detail.set_visible(bool(detail))
         self.st_bar.set_fraction(checked / total if total else 0)
-        self.st_progress.set_label(f"{checked:,} of {total:,} games checked · {st['with_pictures']:,} have pictures")
+        progress = f"{checked:,} of {total:,} games checked · {st['with_pictures']:,} downloaded"
+        local = sum(1 for g in self.reps if self._covered_locally(g.name))
+        if local:
+            progress += f" · {local:,} from your picture folders"
+        self.st_progress.set_label(progress)
         speed = f"This session: {st['done_session']:,} games"
         if st["per_minute"]:
             speed += f" · about {st['per_minute']:.0f} a minute"
@@ -560,7 +567,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         parts = item.get_child().parts
         screen, led, fav, cheat, title, meta = parts
         self._bound[g.name] = (g, parts)
-        if self.settings["online_pictures"]:
+        if self.settings["online_pictures"] and not self._covered_locally(g.name):
             self.scraper.show(g.name)
         cheat.set_visible(bool(self.settings["game_cheats"].get(g.name)))
         self._paint_screen(screen, g)
@@ -605,8 +612,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         crt.append(self.d_screen)
         box.append(crt)
         self.d_credit = Gtk.Label(
-            use_markup=True, xalign=1, css_classes=["caption", "dim-label"],
-            label=f'Pictures: <a href="{scraper.SOURCE_URL}">{scraper.SOURCE_NAME}</a>',
+            use_markup=True, xalign=1, wrap=True, css_classes=["caption", "dim-label"],
         )
         box.append(self.d_credit)
 
@@ -674,10 +680,10 @@ class ArkadWindow(Adw.ApplicationWindow):
             self.d_stack.set_visible_child_name("empty")
             return
         self.d_stack.set_visible_child_name("game")
-        if self.settings["online_pictures"]:
+        if self.settings["online_pictures"] and not self._covered_locally(g.name):
             self.scraper.focus([g.name] + ([g.cloneof] if g.cloneof else []))
         self._paint_screen(self.d_screen, g)
-        self.d_credit.set_visible(self._has_online_pictures(g))
+        self._show_credit(g)
         self.d_title.set_label(g.title)
         self.d_variant.set_label(g.variant)
         self.d_variant.set_visible(bool(g.variant))
@@ -891,7 +897,9 @@ class ArkadWindow(Adw.ApplicationWindow):
                 except Exception as e:  # noqa: BLE001 — cheats are a bonus, never block the library
                     print(f"arkad: couldn't read cheats: {e}")
                     index = cheats.CheatIndex([])
-                GLib.idle_add(self._loaded, ver, games, force, index, sources)
+                progress("Looking for pictures…", None)
+                local = localpics.LocalPictures().scan(self.home.home)
+                GLib.idle_add(self._loaded, ver, games, force, index, sources, local)
             except Exception as e:  # noqa: BLE001 — surface anything to the user
                 GLib.idle_add(self._load_failed, e)
 
@@ -902,7 +910,8 @@ class ArkadWindow(Adw.ApplicationWindow):
         self._refresh_welcome()
         self.toast(f"Couldn't load library: {err}")
 
-    def _loaded(self, ver, games, force, index, sources):
+    def _loaded(self, ver, games, force, index, sources, local):
+        self.local = local
         self.cheat_index = index
         self.cheat_sources = sources
         self.mame_ver = ver
@@ -1066,29 +1075,73 @@ class ArkadWindow(Adw.ApplicationWindow):
                 shots = sorted(glob.glob(str(d / name / "*.png")))
                 if shots:
                     return shots[-1]
-                if (d / f"{name}.png").exists():
+                if d == STATE_DIR / "snap" and (d / f"{name}.png").exists():
                     return str(d / f"{name}.png")
         return None
 
-    def _online_pictures(self, g: Game) -> list[str]:
-        if not self.settings["online_pictures"]:
-            return []
-        out = []
-        for kind in scraper.KINDS:  # title screen first: it has the logo you remember
-            p = self.scraper.picture(g.name, kind) or (g.cloneof and self.scraper.picture(g.cloneof, kind))
-            if p:
-                out.append(str(p))
-        return out
+    def _picture(self, g: Game, kind: str) -> tuple[str | None, str | None]:
+        """(path, where from) for one kind of picture: titles/ or snaps/ first, then Arcade Database."""
+        for name in (g.name, g.cloneof):
+            if name and (p := self.local.picture(name, kind)):
+                return p, "local"
+        if self.settings["online_pictures"]:
+            for name in (g.name, g.cloneof):
+                if name and (p := self.scraper.picture(name, kind)):
+                    return str(p), "online"
+        return None, None
 
-    def _has_online_pictures(self, g: Game) -> bool:
-        return bool(self._online_pictures(g))
+    def _have_locally(self, name: str, kind: str) -> bool:
+        """True when titles/ or snaps/ has this kind of picture for the game (or its parent),
+        so it never needs fetching from Arcade Database. Called from the downloader thread too."""
+        g = self.by_name.get(name)
+        parent = g.cloneof if g else None
+        return self.local.has(name, kind) or bool(parent and self.local.has(parent, kind))
+
+    def _covered_locally(self, name: str) -> bool:
+        return all(self._have_locally(name, k) for k in scraper.KINDS)
 
     def pictures_for(self, g: Game) -> list[str]:
         """Pictures for a game, best first: your own snapshot, then title screen, then gameplay."""
         if g.name not in self._pic_cache:
             own = self._own_snapshot(g)
-            self._pic_cache[g.name] = ([own] if own else []) + self._online_pictures(g)
+            pics, sources = ([own] if own else []), set()
+            for kind in scraper.KINDS:  # title screen first: it has the logo you remember
+                p, where = self._picture(g, kind)
+                if p:
+                    pics.append(p)
+                    sources.add(where)
+            self._pic_cache[g.name] = pics
+            self._pic_sources[g.name] = sources
         return self._pic_cache[g.name]
+
+    def _credit_for(self, g: Game) -> str:
+        self.pictures_for(g)
+        links = []
+        if "local" in self._pic_sources.get(g.name, ()):
+            links.append("your MAME folder")
+        if "online" in self._pic_sources.get(g.name, ()):
+            links.append(f'<a href="{scraper.SOURCE_URL}">{scraper.SOURCE_NAME}</a>')
+        return ("Pictures: " + " and ".join(links)) if links else ""
+
+    def _show_credit(self, g: Game):
+        """Under the screen: where the pictures came from, or how to get some."""
+        credit = self._credit_for(g)
+        if not credit:
+            names = [n for n in (g.name, g.cloneof) if n]
+            searching = (self.settings["online_pictures"] and not self.scraper.paused()
+                         and not any(self.scraper.checked(n) for n in names))
+            link = f'<a href="{localpics.SOURCE_URL}/snapshots/">{localpics.SOURCE_NAME}</a>'
+            if searching:
+                credit = "Looking for pictures…"
+            elif self.local.sources:
+                credit = f"No pictures for this game in your titles or snaps folders. {link} has pictures for every MAME game."
+            else:
+                credit = f"No pictures yet. {link} has title screens and snaps for every MAME game."
+            self.d_credit.set_xalign(0)
+        else:
+            self.d_credit.set_xalign(1)
+        self.d_credit.set_markup(credit)
+        self.d_credit.set_visible(True)
 
     def _media_arrived(self, name: str):
         for key in [k for k in self._pic_cache if k == name or getattr(self.by_name.get(k), "cloneof", None) == name]:
@@ -1099,7 +1152,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         g = self.current
         if g and (g.name == name or g.cloneof == name):
             self._paint_screen(self.d_screen, g)
-            self.d_credit.set_visible(self._has_online_pictures(g))
+            self._show_credit(g)
 
     def _queue_library_pictures(self):
         favs = [n for n in self.settings["favorites"] if n in self.by_name]
@@ -1219,10 +1272,21 @@ class ArkadWindow(Adw.ApplicationWindow):
 
         pics = Adw.PreferencesGroup(
             title="Game Pictures",
-            description=f'Title screens and gameplay shots from <a href="{scraper.SOURCE_URL}">{scraper.SOURCE_NAME}</a>. '
-                        "They are kept on this computer and only fetched once.",
+            description="Title screens and gameplay shots from the titles and snaps folders next to roms, "
+                        f'or else downloaded from <a href="{scraper.SOURCE_URL}">{scraper.SOURCE_NAME}</a>. '
+                        f'<a href="{localpics.SOURCE_URL}/snapshots/">{localpics.SOURCE_NAME}</a> has both for every MAME game.',
         )
-        online = Adw.SwitchRow(title="Download Game Pictures", active=self.settings["online_pictures"])
+        counts = self.local.counts()
+        found = [f.name + "/" for f in self.local.sources]
+        packs = Adw.ActionRow(
+            title="Picture Folders",
+            subtitle=(f"{counts['title']:,} title screens · {counts['ingame']:,} gameplay pictures in "
+                      f"{' and '.join(found)}. Games these cover are never downloaded.") if found else
+                     "None found. Put titles and snaps folders next to roms, then press F5.",
+        )
+        packs.set_subtitle_lines(0)
+        online = Adw.SwitchRow(title="Download Game Pictures", subtitle="For games your picture folders don't cover",
+                               active=self.settings["online_pictures"])
         fill = Adw.SwitchRow(title="Fetch Pictures for the Whole Library",
                              subtitle="Slowly in the background, to stay friendly to Arcade Database. A big library takes most of a day.",
                              active=self.settings["fetch_all_pictures"])
@@ -1252,7 +1316,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         online.connect("notify::active", apply)
         fill.connect("notify::active", apply)
         clear.connect("clicked", do_clear)
-        for row in (online, fill, usage):
+        for row in (packs, online, fill, usage):
             pics.add(row)
         page.add(pics)
 

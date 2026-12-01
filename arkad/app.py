@@ -49,6 +49,7 @@ class ArkadApp(Adw.Application):
         self.window.present()
 
     def _about(self, *_):
+        from . import localpics
         from .scraper import SOURCE_NAME, SOURCE_URL
 
         about = Adw.AboutDialog(
@@ -59,11 +60,14 @@ class ArkadApp(Adw.Application):
             license_type=Gtk.License.GPL_3_0,
             developer_name="Arkad contributors",
         )
-        about.add_credit_section("Game Pictures", [f"{SOURCE_NAME} {SOURCE_URL}"])
+        about.add_credit_section("Game Pictures", [f"{localpics.SOURCE_NAME} by AntoPISA {localpics.SOURCE_URL}",
+                                                   f"{SOURCE_NAME} {SOURCE_URL}"])
         about.add_legal_section(
             "Game Pictures",
             "All game names and images are the property of their respective owners. "
-            f"Pictures are fetched from {SOURCE_NAME} for personal, informational use and stored only on this computer.",
+            f"Pictures come from titles and snaps folders you fill yourself (for example from {localpics.SOURCE_NAME}), "
+            f"or are fetched from {SOURCE_NAME}, "
+            "for personal, informational use and stored only on this computer.",
             Gtk.License.UNKNOWN, None,
         )
         about.present(self.window)

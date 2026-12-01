@@ -39,6 +39,7 @@ the decades and going "oh, *that* one".
   card. If the original set is broken but a variant works, the card starts the
   one that works.
 - **Pictures you'll recognize.** Title screens and gameplay shots from
+  `titles/` and `snaps/` folders next to `roms/`, or downloaded from
   [Arcade Database](https://adb.arcadeitalia.net) by motoschifo. The details
   screen flips between them like an arcade attract loop.
 - **Favorites, recently played, decades and search.** Start typing anywhere to
@@ -92,8 +93,9 @@ Under **Preferences**:
   `samples/`, `artwork/` and `cheat/`.
 - **Show Regional Variants** and **Show Games That Don't Work Yet**.
 - **Fullscreen** and **Screen Filter** (MAME's CRT and LCD shaders).
-- **Game Pictures**: turn downloads off, or stop the slow background fetch of
-  the whole library, and see or clear what's been downloaded.
+- **Game Pictures**: see what Arkad found in `titles/` and `snaps/`, turn downloads off,
+  or stop the slow background fetch of the whole library, and see or clear
+  what's been downloaded.
 
 Keys: <kbd>Enter</kbd> plays, <kbd>Ctrl</kbd>+<kbd>F</kbd> searches,
 <kbd>Ctrl</kbd>+<kbd>D</kbd> toggles a favorite, <kbd>F5</kbd> rescans.
@@ -140,6 +142,7 @@ python3 -m arkad
 | `arkad/cheats.py` | Cheat index and the small MAME plugin that switches picked cheats on |
 | `arkad/adb.py` | The only way Arkad talks to Arcade Database: one request at a time, pacing, back-off |
 | `arkad/scraper.py` | The picture downloader (what to fetch first, caching) |
+| `arkad/localpics.py` | Finds pictures in the `titles/` and `snaps/` folders |
 | `arkad/sevenzip.py` | A tiny 7-Zip reader, so `cheat.7z` works without extra tools |
 | `arkad/window.py` | The UI |
 | `arkad/style.css` | The arcade look: CRT screens, scanlines, neon, blinking INSERT COIN |
@@ -147,7 +150,18 @@ python3 -m arkad
 Caches live in `~/.cache/arkad`, settings in `~/.config/arkad` and saves in
 `~/.local/share/arkad`.
 
-## Game pictures, politely
+## Game pictures
+
+### The fast way: picture folders
+
+Put title screens in `titles/` and gameplay pictures in `snaps/` (or `snap/`),
+next to `roms/`, one PNG per game named after its ROM: `titles/1942.png`,
+`snaps/1942.png`. [progetto-SNAPS](https://www.progettosnaps.net/snapshots/) by
+AntoPISA has both for every MAME game, updated with each MAME release. Press
+<kbd>F5</kbd> and Arkad uses them, and only goes online for games your folders
+don't cover. A game without any pictures shows a link to progetto-SNAPS.
+
+### Downloading, politely
 
 Arcade Database is run by one person, asks for one connection per computer, and
 temporarily bans clients that use too much bandwidth. Everything in Arkad that contacts
@@ -169,8 +183,8 @@ how much of your library is done, roughly how long is left, and why it's paused 
 Every picture is downloaded once and kept on your computer, about 27 KB per game. Your
 own F12 snapshots always win.
 
-All game names and pictures belong to their respective owners. They're fetched
-for your personal use and never redistributed, which is also why the
+All game names and pictures belong to their respective owners. They're for
+your personal use and never redistributed, which is also why the
 screenshots above show Arkad's own title art instead.
 
 ## Not done yet
@@ -183,8 +197,8 @@ screenshots above show Arkad's own title art instead.
 
 ## Credits
 
-Game pictures: scraping using
-[Arcade Database](https://adb.arcadeitalia.net) by motoschifo.
+Game pictures: [progetto-SNAPS](https://www.progettosnaps.net) by AntoPISA, and
+scraping using [Arcade Database](https://adb.arcadeitalia.net) by motoschifo.
 Emulation by [MAME](https://www.mamedev.org) and its contributors.
 
 ## License
