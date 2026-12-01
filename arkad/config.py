@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 APP_ID = "io.github.tobcro.Arkad"
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 
 _xdg = lambda var, default: Path(os.environ.get(var) or Path.home() / default)  # noqa: E731
 CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "arkad"
