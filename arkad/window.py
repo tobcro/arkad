@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import glob
 import os
 import subprocess
@@ -47,6 +48,8 @@ VIEWS = [
     ("trouble", "Won't Start", "dialog-warning-symbolic"),
 ]
 DECADES = [(1970, "1970s"), (1980, "1980s"), (1990, "1990s"), (2000, "2000s+")]
+TOP_MAKERS = 15  # biggest manufacturers get their own row; the rest go under "Others"
+OTHER_MAKERS = "m:"  # view id for "Others"; a single maker is "m:<name>"
 
 SHADERS = [
     ("none", "Off (sharp pixels)"),
@@ -181,6 +184,10 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.nav.append(heading)
         for dec, label in DECADES:
             self._add_nav_row(f"d{dec}", label, "x-office-calendar-symbolic")
+        heading = Gtk.ListBoxRow(selectable=False, activatable=False)
+        heading.set_child(Gtk.Label(label="MANUFACTURERS", xalign=0, css_classes=["sidebar-heading"]))
+        self.nav.append(heading)
+        self.top_makers: list[str] = []  # filled once the library is loaded
         side_tv.set_content(Gtk.ScrolledWindow(child=self.nav, hscrollbar_policy=Gtk.PolicyType.NEVER))
         self.outer.set_sidebar(side_tv)
 
@@ -266,6 +273,24 @@ class ArkadWindow(Adw.ApplicationWindow):
         bp2.add_setter(self.outer, "collapsed", True)
         bp2.add_setter(side_btn, "active", False)
         self.add_breakpoint(bp2)
+
+    def _rebuild_maker_rows(self):
+        """One sidebar row per big manufacturer in this library, then "Others"."""
+        for vid in [v for v in self.nav_rows if v.startswith("m:")]:
+            self.nav.remove(self.nav_rows.pop(vid)[0])
+        counts = collections.Counter(m for g in self.reps if g.kind == "arcade" and (m := self._maker(g)))
+        self.top_makers = sorted((m for m, _n in counts.most_common(TOP_MAKERS)), key=str.casefold)
+        for maker in self.top_makers:
+            self._add_nav_row(f"m:{maker}", maker, "applications-games-symbolic")
+        self._add_nav_row(OTHER_MAKERS, "Others", "view-more-horizontal-symbolic")
+        if self.view.startswith("m:") and self.view not in self.nav_rows:
+            self.view = OTHER_MAKERS  # that maker dropped out of the top list
+
+    def _maker(self, g: Game) -> str:
+        """Who made the game: the original's maker, so a Sega game whose only working
+        version is a bootleg still counts as Sega."""
+        parent = self.by_name.get(g.family)
+        return parent.maker if parent and parent.maker else g.maker
 
     def _add_nav_row(self, vid, label, icon):
         row = Gtk.ListBoxRow()
@@ -886,6 +911,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.brand_sub.set_label(f"MAME {ver}")
         self._pic_cache.clear()
         self.rebuild_reps()
+        self._rebuild_maker_rows()
         self._queue_library_pictures()
         if not self.nav.get_selected_row():
             self.nav.select_row(self.nav_rows[self.view][0])
@@ -925,6 +951,11 @@ class ArkadWindow(Adw.ApplicationWindow):
         if view.startswith("d"):
             dec = int(view[1:])
             pool = [g for g in pool if g.decade and (g.decade >= dec if dec == 2000 else g.decade == dec)]
+        elif view == OTHER_MAKERS:
+            top = set(self.top_makers)
+            pool = [g for g in pool if self._maker(g) not in top]
+        elif view.startswith("m:"):
+            pool = [g for g in pool if self._maker(g) == view[2:]]
         return pool
 
     def _sorted(self, games: list[Game]) -> list[Game]:
@@ -954,6 +985,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         prev = self.current
         self.store.splice(0, self.store.get_n_items(), pool)
         label = dict((v[0], v[1]) for v in VIEWS) | {f"d{d}": l for d, l in DECADES}
+        label |= {f"m:{m}": m for m in self.top_makers} | {OTHER_MAKERS: "Other Manufacturers"}
         self.title.set_title(label.get(self.view, "Arkad"))
         n = len(pool)
         self.title.set_subtitle(f"{n:,} game{'' if n == 1 else 's'}" + (f" matching “{query}”" if query else ""))

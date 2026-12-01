@@ -27,6 +27,38 @@ def split_title(description: str) -> tuple[str, str]:
     return description, ""
 
 
+# Same company, different spellings in MAME's machine list.
+_MAKER_ALIASES = {
+    "atari games": "Atari",
+    "bally midway": "Midway",
+    "data east": "Data East",
+    "tehkan": "Tecmo",
+    "video system": "Video System",
+    "<unknown>": "",
+    "unknown": "",
+    "bootleg": "Bootleg",
+}
+_MAKER_SUFFIX = re.compile(
+    r"(,?\s+(corporation|corp\.?|co\.?,?\s*ltd\.?|co\.?|ltd\.?|inc\.?|industry|enterprises|"
+    r"of america|america|u\.?s\.?a\.?|europe|japan|deutschland|u\.k\.|license))+$",
+    re.I,
+)
+
+
+def short_maker(manufacturer: str) -> str:
+    """The company behind a game, as one stable name: "Data East USA" and "Data East
+    Corporation" are both "Data East", "Konami (Nintendo license)" is "Konami", and for
+    joint credits ("Coreland / Sega") the first company. "" when unknown."""
+    m = re.sub(r"\s*\(.*?\)\s*", " ", manufacturer).strip()
+    m = re.split(r"\s+/\s+|\s*\+\s*|,\s+(?!ltd|inc)", m, flags=re.I)[0].strip()
+    m = _MAKER_SUFFIX.sub("", m).strip(" ,.")
+    if not m or m.startswith("?"):
+        return ""
+    if m.casefold().startswith("bootleg"):
+        return "Bootleg"
+    return _MAKER_ALIASES.get(m.casefold(), m)
+
+
 class Game(GObject.Object):
     __gtype_name__ = "ArkadGame"
 
@@ -37,6 +69,7 @@ class Game(GObject.Object):
         self.title, self.variant = split_title(d["description"])
         self.year: str = d["year"]
         self.manufacturer: str = d["manufacturer"]
+        self.maker: str = short_maker(self.manufacturer)
         self.cloneof: str | None = d["cloneof"]
         self.romof: str | None = d["romof"]
         self.source: str = d["source"]
