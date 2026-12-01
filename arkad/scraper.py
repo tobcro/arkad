@@ -19,7 +19,8 @@ import json
 import shutil
 import threading
 import time
-from collections import OrderedDict
+import traceback
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -57,6 +58,12 @@ class MediaScraper:
         self._paused_until = adb.paused_until()  # a pause from an earlier run still counts
         self._dirty = 0
         self._thread: threading.Thread | None = None
+        # For the status display
+        self._current: tuple[str, float] | None = None  # (game, started)
+        self._done_times: deque[float] = deque(maxlen=200)
+        self._done_session = 0
+        self._last_error: str | None = None
+        self._skip: set[str] = set()  # games that failed unexpectedly this session
 
     # ---- Queries (UI thread) -------------------------------------------------------
 
@@ -71,6 +78,28 @@ class MediaScraper:
         if any(entry.get(k) for k in KINDS):
             return True
         return time.time() - entry.get("t", 0) < MISS_RECHECK
+
+    def status(self) -> dict:
+        """A snapshot of what the downloader is doing, for the status display."""
+        with self.cond:
+            bg = list(self._background)
+            st = {
+                "enabled": self.enabled,
+                "background": self.background_enabled,
+                "paused_until": max(self._paused_until, adb.paused_until()),
+                "current": self._current,
+                "queued_on_screen": len(self._focus) + len(self._visible),
+                "done_session": self._done_session,
+                "last_error": self._last_error,
+                "thread_alive": bool(self._thread and self._thread.is_alive()),
+            }
+            now = time.time()
+            st["per_minute"] = sum(1 for t in self._done_times if now - t < 600) / 10
+        st["library_total"] = len(bg)
+        st["library_checked"] = sum(1 for n in bg if self.checked(n))
+        st["with_pictures"] = sum(1 for e in self.index.values() if any(e.get(k) for k in KINDS))
+        st["pause_reason"] = adb.state().get("reason") if st["paused_until"] else None
+        return st
 
     def stats(self) -> tuple[int, int]:
         """(games with pictures, bytes on disk)."""
@@ -136,20 +165,20 @@ class MediaScraper:
             return None, False
         while self._focus:
             n = self._focus.pop(0)
-            if not self.checked(n):
+            if not self.checked(n) and n not in self._skip:
                 return n, False
         while self._visible:
             n, _ = self._visible.popitem(last=True)  # newest first: what you scrolled to
-            if not self.checked(n):
+            if not self.checked(n) and n not in self._skip:
                 return n, False
         for n in self._priority:
-            if not self.checked(n):
+            if not self.checked(n) and n not in self._skip:
                 return n, False
         if self.background_enabled:
             while self._bg_pos < len(self._background):
                 n = self._background[self._bg_pos]
                 self._bg_pos += 1
-                if not self.checked(n):
+                if not self.checked(n) and n not in self._skip:
                     return n, True
         return None, False
 
@@ -162,13 +191,28 @@ class MediaScraper:
                     wait = max(1.0, self._paused_until - time.time()) if time.time() < self._paused_until else None
                     self.cond.wait(timeout=wait)
                     continue
-            ok = self._fetch(name, background)
+            try:
+                ok = self._fetch(name, background)
+            except Exception as e:  # noqa: BLE001 — keep the worker alive whatever happens
+                ok = False
+                with self.cond:
+                    self._skip.add(name)
+                    self._last_error = f"{name}: {e.__class__.__name__}: {e}"
+                traceback.print_exc()
+            finally:
+                with self.cond:
+                    self._current = None
             if ok:
+                with self.cond:
+                    self._done_session += 1
+                    self._done_times.append(time.time())
                 self.on_update(name)
 
     def _fetch(self, name: str, background: bool) -> bool:
         """Download every kind for one game. Returns False if interrupted by a pause."""
         result: dict = {"t": time.time()}
+        with self.cond:
+            self._current = (name, time.time())
         for kind in KINDS:
             try:
                 status, data = adb.get(MEDIA_URL.format(name=name, kind=kind), background, "image/png")

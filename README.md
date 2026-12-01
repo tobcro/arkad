@@ -158,8 +158,13 @@ it goes through one small module that:
 - keeps at least 1 second between requests, and 5 seconds while it fills your library in
   the background (a big library takes most of a day);
 - fetches what's on screen first, then your favorites, then (if you let it) the rest;
-- on any refusal or failure to connect, **stops for 65 minutes** and remembers that
-  across restarts, instead of knocking again, which would make a ban longer.
+- gives every request 30 seconds in total, so a stalled connection can't hold things up;
+- on any refusal, failure to connect or too-slow answer, **stops for 65 minutes** and
+  remembers that across restarts, instead of knocking again, which would make a ban longer.
+
+The **download button** in the header bar (next to Search) shows what's happening: a
+spinner while it fetches, a pause sign while it waits. Click it to see which game it's on,
+how much of your library is done, roughly how long is left, and why it's paused if it is.
 
 Every picture is downloaded once and kept on your computer, about 27 KB per game. Your
 own F12 snapshots always win.

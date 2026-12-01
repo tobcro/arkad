@@ -11,8 +11,10 @@ two small files in ~/.cache/arkad between all processes:
   requests across processes) and, after a refusal, the time until which nobody may
   try again. It survives restarts.
 
-Any refusal or failure to connect is treated as a possible ban: everyone waits 65 minutes
-rather than knocking again, because retrying during a ban makes it longer.
+Any refusal, failure to connect or too-slow answer is treated as a possible ban: everyone
+waits 65 minutes rather than knocking again, because retrying during a ban makes it longer.
+Each request has a hard deadline as a whole, not just per network read, so a server that
+trickles data can't hold the shared lock (and stall every program) for hours.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import fcntl
 import gzip
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +37,8 @@ USER_AGENT = f"Arkad/{VERSION} (MAME launcher for Linux)"
 FOREGROUND_GAP = 1.0  # seconds between any two requests, for things you are looking at
 BACKGROUND_GAP = 5.0  # seconds between requests when filling the library in the background
 BLOCK_PAUSE = 65 * 60  # just over the server's one-hour ban
+REQUEST_DEADLINE = 30.0  # seconds for a whole request, connect to last byte
+MAX_BODY = 4 * 1024 * 1024
 BLOCK_STATUSES = (403, 429, 503, 509)
 
 LOCK_PATH = CACHE_DIR / "adb.lock"
@@ -62,6 +67,27 @@ def _write_state(state: dict) -> None:
     tmp.replace(STATE_PATH)
 
 
+# What this process is doing right now, for status displays: (url, started) or None.
+_current: tuple[str, float] | None = None
+_current_lock = threading.Lock()
+
+
+def current_request() -> tuple[str, float] | None:
+    with _current_lock:
+        return _current
+
+
+def _set_current(value):
+    global _current
+    with _current_lock:
+        _current = value
+
+
+def state() -> dict:
+    """The shared state (last_request, paused_until, reason), for status displays."""
+    return _read_state()
+
+
 def paused_until() -> float:
     """Epoch time until which no one should contact Arcade Database (0 if not paused)."""
     until = _read_state().get("paused_until", 0)
@@ -83,26 +109,46 @@ def get(url: str, background: bool = False, accept: str = "*/*") -> tuple[int, b
         wait = state.get("last_request", 0) + (BACKGROUND_GAP if background else FOREGROUND_GAP) - now
         if wait > 0:
             time.sleep(wait)
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "gzip"})
-        status, body = 0, b""
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                status, body = resp.status, resp.read(4 * 1024 * 1024)
-        except urllib.error.HTTPError as e:
-            status = e.code
-        except (urllib.error.URLError, TimeoutError, OSError):
-            status = 0  # refused, reset, unreachable or timed out
-        if body[:2] == b"\x1f\x8b":
-            body = gzip.decompress(body)
+        status, body = _fetch(url, accept)
         state["last_request"] = time.time()
         blocked = status in BLOCK_STATUSES or status == 0
         if blocked:
             state["paused_until"] = time.time() + BLOCK_PAUSE
-            state["reason"] = f"HTTP {status}" if status else "could not connect"
+            state["reason"] = f"HTTP {status}" if status else "no usable answer (refused, failed or too slow)"
         _write_state(state)
     if blocked:
         raise Blocked(state["paused_until"], first=True)
     return status, body
+
+
+def _fetch(url: str, accept: str) -> tuple[int, bytes]:
+    """One HTTP GET with a hard deadline for the whole request. Never raises; 0 means failed."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "gzip"})
+    started = time.monotonic()
+    _set_current((url, time.time()))
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            chunks, size = [], 0
+            while True:
+                if time.monotonic() - started > REQUEST_DEADLINE:
+                    return 0, b""  # far too slow: treat like a refusal
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > MAX_BODY:
+                    return 0, b""
+            body = b"".join(chunks)
+            if body[:2] == b"\x1f\x8b":
+                body = gzip.decompress(body)
+            return resp.status, body
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+    except Exception:  # noqa: BLE001 — refused, reset, unreachable, timed out, truncated, corrupt
+        return 0, b""
+    finally:
+        _set_current(None)
 
 
 def game_info(name: str, background: bool = False) -> dict | None:

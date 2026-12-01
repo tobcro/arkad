@@ -112,6 +112,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         self._build_actions()
         self._build_ui()
         GLib.timeout_add_seconds(4, self._attract_tick)
+        GLib.timeout_add_seconds(1, self._update_status)
         self.start()
 
     # ================================================================== actions ====
@@ -212,6 +213,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         hb.pack_end(self.details_btn)
         search_btn = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Search")
         hb.pack_end(search_btn)
+        hb.pack_end(self._build_status_button())
         content_tv.add_top_bar(hb)
 
         self.search_entry = Gtk.SearchEntry(placeholder_text="Search games, makers, years…", hexpand=True)
@@ -396,6 +398,114 @@ class ArkadWindow(Adw.ApplicationWindow):
         pic.set_filename(screen.pics[i])
         stack.set_visible_child(frame)
         screen.pic_i = i
+
+    # ---- Download status --------------------------------------------------------
+
+    def _build_status_button(self):
+        """Header button showing what the picture downloader is doing, with details in a popover."""
+        self.st_icon = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.st_icon.add_named(Gtk.Image(icon_name="folder-download-symbolic"), "idle")
+        self.st_icon.add_named(Adw.Spinner(), "busy")
+        self.st_icon.add_named(Gtk.Image(icon_name="media-playback-pause-symbolic"), "paused")
+        self.st_icon.add_named(Gtk.Image(icon_name="dialog-warning-symbolic"), "problem")
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_bottom=12,
+                      margin_start=12, margin_end=12, width_request=320)
+        box.append(Gtk.Label(label="Game Pictures", xalign=0, css_classes=["heading"]))
+        # max_width_chars keeps wrapped text from stretching the popover across the screen
+        self.st_headline = Gtk.Label(xalign=0, wrap=True, max_width_chars=40)
+        self.st_detail = Gtk.Label(xalign=0, wrap=True, max_width_chars=48, css_classes=["dim-label", "caption"])
+        box.append(self.st_headline)
+        box.append(self.st_detail)
+        self.st_bar = Gtk.ProgressBar()
+        box.append(self.st_bar)
+        self.st_progress = Gtk.Label(xalign=0, wrap=True, max_width_chars=48, css_classes=["caption"])
+        box.append(self.st_progress)
+        self.st_speed = Gtk.Label(xalign=0, wrap=True, max_width_chars=48, css_classes=["dim-label", "caption"])
+        box.append(self.st_speed)
+        self.st_error = Gtk.Label(xalign=0, wrap=True, max_width_chars=48, css_classes=["error", "caption"], selectable=True)
+        box.append(self.st_error)
+
+        group = Adw.PreferencesGroup()
+        self.st_fill = Adw.SwitchRow(title="Fetch Whole Library", subtitle="Slowly, in the background",
+                                     active=self.settings["fetch_all_pictures"])
+        self.st_fill.connect("notify::active", self._on_status_fill)
+        group.add(self.st_fill)
+        box.append(group)
+        prefs = Gtk.Button(label="Picture Preferences…", css_classes=["flat"], halign=Gtk.Align.END)
+        prefs.connect("clicked", lambda *_: (self.st_popover.popdown(), self.show_preferences()))
+        box.append(prefs)
+
+        self.st_popover = Gtk.Popover(child=box)
+        self.st_popover.connect("show", lambda *_: self._update_status())
+        btn = Gtk.MenuButton(child=self.st_icon, popover=self.st_popover, tooltip_text="Download Status")
+        self.st_button = btn
+        return btn
+
+    def _on_status_fill(self, row, _pspec):
+        if row.get_active() == self.settings["fetch_all_pictures"]:
+            return
+        self.settings["fetch_all_pictures"] = row.get_active()
+        self.scraper.configure(self.settings["online_pictures"], row.get_active())
+        self._update_status()
+
+    def _update_status(self):
+        st = self.scraper.status()
+        now = time.time()
+        title = lambda n: self.by_name[n].title if n in self.by_name else n  # noqa: E731
+        total, checked = st["library_total"], st["library_checked"]
+        left = max(0, total - checked)
+
+        if not st["enabled"]:
+            icon, head, detail = "idle", "Picture downloads are off", "Turn them on in Preferences."
+        elif st["paused_until"]:
+            icon = "paused"
+            head = f"Paused until {time.strftime('%H:%M', time.localtime(st['paused_until']))}"
+            detail = ("Arcade Database gave " + (st["pause_reason"] or "no usable answer") +
+                      ". Arkad waits instead of retrying, because retrying during a block makes it longer.")
+        elif not st["thread_alive"] and self.games:
+            icon, head, detail = "problem", "The downloader stopped", "Restart Arkad to start it again."
+        elif st["current"]:
+            name, started = st["current"]
+            secs = int(now - started)
+            icon = "busy"
+            head = f"Fetching {title(name)}"
+            detail = f"Waiting {secs} seconds for an answer…" if secs >= 5 else (
+                "Games on screen come first." if st["queued_on_screen"] else "Working through your library.")
+        elif st["queued_on_screen"]:
+            icon, head, detail = "busy", "Fetching pictures for games on screen", ""
+        elif st["background"] and left:
+            icon, head, detail = "busy", "Working through your library", "One game every 10 seconds, to stay friendly to Arcade Database."
+        elif left:
+            icon, head, detail = "idle", "Fetching only what you look at", "Turn on Fetch Whole Library to get the rest."
+        else:
+            icon, head, detail = "idle", "All done", "Every game in your library has been checked."
+        self.st_icon.set_visible_child_name(icon)
+        self.st_button.set_tooltip_text(f"Download Status: {head}")
+
+        if not self.st_popover.get_visible():
+            return GLib.SOURCE_CONTINUE
+        self.st_headline.set_label(head)
+        self.st_detail.set_label(detail)
+        self.st_detail.set_visible(bool(detail))
+        self.st_bar.set_fraction(checked / total if total else 0)
+        self.st_progress.set_label(f"{checked:,} of {total:,} games checked · {st['with_pictures']:,} have pictures")
+        speed = f"This session: {st['done_session']:,} games"
+        if st["per_minute"]:
+            speed += f" · about {st['per_minute']:.0f} a minute"
+        if left and st["background"] and st["enabled"]:
+            rate = 6  # background pace: one game per 10 s
+            hours = left / rate / 60
+            speed += f" · about {hours:.0f} hours left" if hours >= 1.5 else f" · about {left / rate:.0f} minutes left"
+        self.st_progress.set_visible(total > 0)
+        self.st_bar.set_visible(total > 0)
+        self.st_speed.set_label(speed)
+        self.st_error.set_label(f"Last problem: {st['last_error']}" if st["last_error"] else "")
+        self.st_error.set_visible(bool(st["last_error"]))
+        if self.st_fill.get_active() != st["background"]:
+            self.st_fill.set_active(st["background"])
+        self.st_fill.set_sensitive(st["enabled"])
+        return GLib.SOURCE_CONTINUE
 
     def _attract_tick(self):
         screen = self.d_screen
