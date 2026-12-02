@@ -27,11 +27,15 @@ PLUGIN_JSON = {
     }
 }
 
-PLUGIN_LUA = r"""-- Arkad companion plugin: enables the cheats chosen in Arkad once the game is running.
+PLUGIN_LUA = r"""-- Arkad companion plugin: switches on the cheats chosen in Arkad.
+--
+-- Many boards test their RAM and ROM at power-on and after every reset, and stop with
+-- "ROM NO GOOD" or "RAM NO GOOD" if a cheat has already changed them. So the cheats wait
+-- until the game has run for a while, go off on every reset, and come back on after it.
 local exports = {
 	name = "arkad_cheats",
-	version = "1.0",
-	description = "Arkad: switch on chosen cheats at start",
+	version = "1.1",
+	description = "Arkad: switch on chosen cheats once the game is running",
 	license = "GPL-3.0",
 	author = { name = "Arkad" } }
 
@@ -43,46 +47,68 @@ function plugin.startplugin()
 	if not path then return end
 	local f = io.open(path, "r")
 	if not f then return end
-	local ok, wanted = pcall(require("json").parse, f:read("a"))
+	local ok, data = pcall(require("json").parse, f:read("a"))
 	f:close()
-	if not ok or type(wanted) ~= "table" then return end
+	if not ok or type(data) ~= "table" then return end
+	-- {"on": {key: index}, "delay": seconds}, or (older Arkad) just {key: index}
+	local wanted = data.on or data
+	local delay = tonumber(data.delay) or 20
 
-	local applied = false
+	local found = nil      -- key -> cheat interface, once the cheat engine has loaded them
 	local frames = 0
+	local reset_at = 0     -- emulated seconds at the last reset
+	local on, told = false, false
+	local count, plural = 0, "s"
+
+	local function switch(c, want, state)
+		if c.parameter then c.set_index(state and (math.tointeger(want) or 1) or 0) else c.set_enabled(state) end
+	end
+
+	local function find()
+		local ce = emu.plugin.cheat
+		if not ce then return frames > 600 and {} or nil end
+		local list = ce.list()
+		if next(list) == nil and frames < 120 then return nil end
+		local out, seen = {}, {}
+		for i, desc in ipairs(list) do
+			seen[desc] = (seen[desc] or 0) + 1
+			local key = desc .. "#" .. seen[desc]
+			if wanted[key] then
+				local c = ce.get(i)
+				if c then out[key] = c end
+			end
+		end
+		return out
+	end
+
 	subs.reset = emu.add_machine_reset_notifier(function()
-		if applied then return end
+		reset_at = manager.machine.time.seconds
+		if on then
+			for key, c in pairs(found) do switch(c, wanted[key], false) end
+			on = false
+		end
+		if subs.frame then return end
 		subs.frame = emu.add_machine_frame_notifier(function()
-			if applied then return end
-			frames = frames + 1
-			local ce = emu.plugin.cheat
-			if not ce then
-				if frames > 600 then applied = true end
-				return
+			if not found then
+				frames = frames + 1
+				found = find()
+				if not found then return end
+				if next(found) == nil then subs.frame:unsubscribe() return end
+				for _ in pairs(found) do count = count + 1 end
+				plural = count == 1 and "" or "s"
 			end
-			local list = ce.list()
-			if next(list) == nil and frames < 120 then return end
-			applied = true
-			local seen, count = {}, 0
-			for i, desc in ipairs(list) do
-				seen[desc] = (seen[desc] or 0) + 1
-				local want = wanted[desc .. "#" .. seen[desc]]
-				if want then
-					local c = ce.get(i)
-					if c then
-						if c.parameter then
-							c.set_index(math.tointeger(want) or 1)
-						else
-							c.set_enabled(true)
-						end
-						count = count + 1
-						print("arkad_cheats: on: " .. desc)
-					end
+			if not told then
+				told = true
+				manager.machine:popmessage(string.format("Arkad: %d cheat%s on once the game has started", count, plural))
+			end
+			if not on and manager.machine.time.seconds - reset_at >= delay then
+				on = true
+				for key, c in pairs(found) do
+					switch(c, wanted[key], true)
+					print("arkad_cheats: on: " .. key)
 				end
+				manager.machine:popmessage(string.format("Arkad: %d cheat%s on", count, plural))
 			end
-			if count > 0 then
-				manager.machine:popmessage(string.format("Arkad: %d cheat%s on", count, count == 1 and "" or "s"))
-			end
-			if subs.frame then subs.frame:unsubscribe() end
 		end)
 	end)
 end
@@ -105,6 +131,11 @@ def install_plugin(state_dir: Path) -> Path:
 
 def cheat_key(desc: str, occurrence: int) -> str:
     return f"{desc}#{occurrence}"
+
+
+# Seconds after start (and after every reset) before chosen cheats switch on: long enough
+# for the slowest power-on RAM/ROM tests seen (Namco's Galaga and Xevious take about 14 s).
+CHEAT_DELAY = 20
 
 
 def parse_cheat_xml(data: bytes) -> list[dict]:

@@ -644,7 +644,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.d_versions_group = vgroup
         box.append(vgroup)
 
-        self.d_cheats = Adw.PreferencesGroup(title="Cheats", description="The ones you pick switch on by themselves when the game starts.")
+        self.d_cheats = Adw.PreferencesGroup(title="Cheats", description="The ones you pick switch on by themselves about 20 seconds after the game starts, once it has checked its memory.")
         self.d_cheats_list = Gtk.ListBox(css_classes=["boxed-list"], selection_mode=Gtk.SelectionMode.NONE)
         self.d_cheats.add(self.d_cheats_list)
         box.append(self.d_cheats)
@@ -834,7 +834,8 @@ class ArkadWindow(Adw.ApplicationWindow):
             return self.cheat_sources, None, None
         path = STATE_DIR / "cheats" / f"{g.name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(picked))
+        # The plugin waits until the game is past its power-on RAM/ROM test before switching them on.
+        path.write_text(json.dumps({"on": picked, "delay": cheats.CHEAT_DELAY}))
         return self.cheat_sources, path, dict(os.environ, ARKAD_CHEATS=str(path))
 
     def _explain(self, g: Game) -> tuple[str, list[str]]:

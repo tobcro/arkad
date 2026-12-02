@@ -52,8 +52,11 @@ the decades and going "oh, *that* one".
 
 Open **Choose Cheats** for a game, flip the switches you want (infinite lives,
 free play) or pick from a dropdown (starting stage, character). Arkad
-remembers your picks per game and switches them on by itself when the game
-starts. Games with cheats on get a yellow **CHEATS** badge. Cheats come from the
+remembers your picks per game and switches them on by itself about 20 seconds
+after the game starts. Many arcade boards check their memory when they power
+on and refuse to run if a cheat has already changed it, so Arkad waits until
+that check is done, and again after a reset. Games with cheats on get a yellow
+**CHEATS** badge. Cheats come from the
 `cheat.7z` or `cheat/` folder you already have.
 
 ![Street Fighter II with three cheats on](docs/cheats.png)
