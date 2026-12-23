@@ -82,6 +82,29 @@ way, because CRTs were.
 
 ![Arkad in light style](docs/light.png)
 
+### Arcade mode: for the couch or a cabinet
+
+Press <kbd>F11</kbd>, the fullscreen button in the header bar, or **Start** on
+a gamepad, and Arkad turns into a fullscreen front-end: the selected game's CRT
+screen on the left, the list on the right, everything readable from the sofa.
+
+| Gamepad | Arcade stick | Keyboard | |
+|---|---|---|---|
+| D-pad or stick | Stick | <kbd>↑</kbd> <kbd>↓</kbd> | Move (hold to scroll) |
+| ◀ ▶ | ◀ ▶ | <kbd>←</kbd> <kbd>→</kbd> | Jump to the next letter |
+| LB / RB | Buttons 5 / 6 | <kbd>Tab</kbd> | All games, favorites, recent, decades, makers |
+| A | Button 1 | <kbd>Enter</kbd> | Play |
+| B | Button 2 | <kbd>Esc</kbd> | Leave arcade mode |
+| Y | Button 3 | <kbd>F</kbd> | Favorite |
+| X | Button 4 | <kbd>R</kbd> | Random game |
+| Hold Select + Start | Hold buttons 9 + 10 | <kbd>Esc</kbd> in the game | Quit the game |
+
+Arkad reads gamepads and arcade-stick encoders (like the "Zero Delay" USB
+boards) straight from Linux, with nothing extra to install, and notices them
+when you plug them in. Games started from arcade mode always run fullscreen,
+and quitting with Select + Start saves high scores like <kbd>Esc</kbd> does.
+For a cabinet, turn on **Start in Arcade Mode** in Preferences.
+
 ### Small windows too
 
 Make the window narrow and the side panels fold away, down to phone width.
@@ -95,12 +118,12 @@ Under **Preferences**:
 - **MAME Folder.** The folder that *contains* `roms/`, so Arkad also finds
   `samples/`, `artwork/` and `cheat/`.
 - **Show Regional Variants** and **Show Games That Don't Work Yet**.
-- **Fullscreen** and **Screen Filter** (MAME's CRT and LCD shaders).
+- **Start in Arcade Mode**, **Fullscreen** and **Screen Filter** (MAME's CRT and LCD shaders).
 - **Game Pictures**: see what Arkad found in `titles/` and `snaps/`, turn downloads off,
   or stop the slow background fetch of the whole library, and see or clear
   what's been downloaded.
 
-Keys: <kbd>Enter</kbd> plays, <kbd>Ctrl</kbd>+<kbd>F</kbd> searches,
+Keys: <kbd>Enter</kbd> plays, <kbd>F11</kbd> opens arcade mode, <kbd>Ctrl</kbd>+<kbd>F</kbd> searches,
 <kbd>Ctrl</kbd>+<kbd>D</kbd> toggles a favorite, <kbd>F5</kbd> rescans.
 In a game: <kbd>5</kbd> inserts a coin, <kbd>1</kbd> starts,
 <kbd>Tab</kbd> opens MAME's menu, <kbd>F12</kbd> takes a snapshot (which
@@ -148,6 +171,8 @@ python3 -m arkad
 | `arkad/localpics.py` | Finds pictures in the `titles/` and `snaps/` folders |
 | `arkad/sevenzip.py` | A tiny 7-Zip reader, so `cheat.7z` works without extra tools |
 | `arkad/window.py` | The UI |
+| `arkad/arcademode.py` | Arcade mode: the fullscreen front-end |
+| `arkad/gamepad.py` | Gamepads and arcade sticks, read straight from Linux |
 | `arkad/style.css` | The arcade look: CRT screens, scanlines, neon, blinking INSERT COIN |
 
 Caches live in `~/.cache/arkad`, settings in `~/.config/arkad` and saves in
@@ -192,8 +217,8 @@ screenshots above show Arkad's own title art instead.
 
 ## Not done yet
 
-- Navigating Arkad itself with a gamepad. Games use your gamepad fine; the
-  launcher wants a keyboard or mouse.
+- Choosing which arcade-stick button does what. Arcade mode uses buttons 1–10
+  in order, which depends on how the encoder is wired.
 - A Flatpak.
 - Marquees, flyers and cabinet art. Arcade Database has them; Arkad only shows
   title screens and gameplay so far.

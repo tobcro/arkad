@@ -15,7 +15,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 import json
 
-from . import catalog, cheats, localpics, mame, scraper
+from . import arcademode, catalog, cheats, gamepad, localpics, mame, scraper
 from .catalog import Game
 from .config import CACHE_DIR, STATE_DIR, Settings
 
@@ -115,8 +115,12 @@ class ArkadWindow(Adw.ApplicationWindow):
         self._bound: dict[str, tuple] = {}  # game name -> card widgets currently showing it
         self._search_timeout = 0
 
+        self.pads: gamepad.Gamepads | None = None
+        self._was_fullscreen = False
+        self._arcade_started = False
         self._build_actions()
         self._build_ui()
+        self.pads = gamepad.Gamepads(self._on_pad, self._on_pads_changed).start()
         GLib.timeout_add_seconds(4, self._attract_tick)
         GLib.timeout_add_seconds(1, self._update_status)
         self.start()
@@ -137,6 +141,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         add("search", lambda: self.search_bar.set_search_mode(True), ["<primary>f"])
         add("play", lambda: self.current and self.launch(self.current))
         add("favorite", lambda: self.current and self.toggle_favorite(self.current), ["<primary>d"])
+        add("arcade-mode", self.toggle_arcade, ["F11"])
 
         for key in ("show_variants", "show_not_working"):
             act = Gio.SimpleAction.new_stateful(key.replace("_", "-"), None, GLib.Variant.new_boolean(self.settings[key]))
@@ -163,10 +168,13 @@ class ArkadWindow(Adw.ApplicationWindow):
     def _build_ui(self):
         self.toasts = Adw.ToastOverlay()
         self.set_content(self.toasts)
+        # Desktop mode (the normal window) and arcade mode (fullscreen, for gamepads)
+        self.mode = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=250)
+        self.toasts.set_child(self.mode)
 
         # ---- Left: collections -------------------------------------------------
         self.outer = Adw.OverlaySplitView(min_sidebar_width=220, max_sidebar_width=260, sidebar_width_fraction=0.18)
-        self.toasts.set_child(self.outer)
+        self.mode.add_named(self.outer, "desktop")
 
         side_tv = Adw.ToolbarView()
         side_hb = Adw.HeaderBar()
@@ -213,6 +221,7 @@ class ArkadWindow(Adw.ApplicationWindow):
             sort_sec.append(f"Sort by {label}", f"win.sort::{key}")
         menu.append_section(None, sort_sec)
         app_sec = Gio.Menu()
+        app_sec.append("Arcade Mode", "win.arcade-mode")
         app_sec.append("Rescan ROMs", "win.rescan")
         app_sec.append("Preferences", "win.preferences")
         app_sec.append("About Arkad", "app.about")
@@ -224,6 +233,8 @@ class ArkadWindow(Adw.ApplicationWindow):
         search_btn = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Search")
         hb.pack_end(search_btn)
         hb.pack_end(self._build_status_button())
+        hb.pack_end(Gtk.Button(icon_name="view-fullscreen-symbolic", action_name="win.arcade-mode",
+                               tooltip_text="Arcade Mode (F11): fullscreen, for a gamepad or arcade stick"))
         content_tv.add_top_bar(hb)
 
         self.search_entry = Gtk.SearchEntry(placeholder_text="Search games, makers, years…", hexpand=True)
@@ -276,6 +287,13 @@ class ArkadWindow(Adw.ApplicationWindow):
         bp2.add_setter(self.outer, "collapsed", True)
         bp2.add_setter(side_btn, "active", False)
         self.add_breakpoint(bp2)
+
+        self.arcade = arcademode.ArcadeMode(self)
+        self.mode.add_named(self.arcade, "arcade")
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", lambda _c, keyval, _code, state:
+                     self.mode.get_visible_child_name() == "arcade" and self.arcade.on_key(keyval, state))
+        self.add_controller(keys)
 
     def _rebuild_maker_rows(self):
         """One sidebar row per big manufacturer in this library, then "Others"."""
@@ -540,6 +558,10 @@ class ArkadWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_CONTINUE
 
     def _attract_tick(self):
+        if self.mode.get_visible_child_name() == "arcade":
+            self.arcade.attract_tick()
+            self.arcade._tick_clock()
+            return GLib.SOURCE_CONTINUE
         screen = self.d_screen
         if len(screen.pics) > 1 and self.is_visible():
             self._show_pic(screen, (screen.pic_i + 1) % len(screen.pics))
@@ -891,6 +913,7 @@ class ArkadWindow(Adw.ApplicationWindow):
                 mame.ensure_state_dirs(STATE_DIR, self.home)
                 ver, games = catalog.build_library(self.binary, self.home, force, progress)
                 cheats.install_plugin(STATE_DIR)
+                mame.install_quit_plugin(STATE_DIR)
                 progress("Finding cheats…", None)
                 sources = cheats.sources_for(self.home)
                 try:
@@ -926,6 +949,11 @@ class ArkadWindow(Adw.ApplicationWindow):
         if not self.nav.get_selected_row():
             self.nav.select_row(self.nav_rows[self.view][0])
         self.refresh()
+        if self.settings["arcade_on_start"] and not self._arcade_started:
+            self.enter_arcade()
+        self._arcade_started = True
+        if self.mode.get_visible_child_name() == "arcade":
+            self.arcade.enter(self.arcade.selected())
         if force:
             ready = sum(1 for g in self.reps if g.kind == "arcade")
             self.toast(f"Rescanned: {ready:,} arcade games ready")
@@ -1154,6 +1182,7 @@ class ArkadWindow(Adw.ApplicationWindow):
         if g and (g.name == name or g.cloneof == name):
             self._paint_screen(self.d_screen, g)
             self._show_credit(g)
+        self.arcade.media_arrived(name)
 
     def _queue_library_pictures(self):
         favs = [n for n in self.settings["favorites"] if n in self.by_name]
@@ -1164,11 +1193,82 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.scraper.set_background([g.name for g in arcade + systems])
         self.scraper.start()
 
-    def launch(self, g: Game):
+    # ============================================================ arcade mode =====
+
+    def toggle_arcade(self):
+        if self.mode.get_visible_child_name() == "arcade":
+            self.leave_arcade()
+        else:
+            self.enter_arcade()
+
+    def enter_arcade(self):
+        if not self.games or self.mode.get_visible_child_name() == "arcade":
+            return
+        self._was_fullscreen = self.is_fullscreen()
+        self.fullscreen()
+        self.mode.set_visible_child_name("arcade")
+        self.arcade.enter(self.current)
+
+    def leave_arcade(self):
+        if self.mode.get_visible_child_name() != "arcade":
+            return
+        g = self.arcade.leave()
+        self.mode.set_visible_child_name("desktop")
+        if not self._was_fullscreen:
+            self.unfullscreen()
+        if g is not None:
+            for i in range(self.store.get_n_items()):
+                if self.store.get_item(i) is g:
+                    self.selection.set_selected(i)
+                    self.grid.scroll_to(i, Gtk.ListScrollFlags.FOCUS, None)
+                    break
+            self.show_details(g)
+
+    def _on_pad(self, action: str):
+        if action == "quit_game":
+            for name in list(self.running):
+                self._quit_file(self.by_name[name]).write_text("quit")
+            return
+        if self.running or not self.is_active():
+            return  # the game (or another window) has the controls
+        if self.mode.get_visible_child_name() == "arcade":
+            self.arcade.handle(action)
+        elif action in ("start", "guide"):
+            self.enter_arcade()
+
+    def _on_pads_changed(self):
+        if self.mode.get_visible_child_name() == "arcade":
+            self.arcade.update_hints()
+
+    def _activation_token(self) -> str | None:
+        try:
+            return self.get_display().get_app_launch_context().get_startup_notify_id(None, []) or None
+        except (TypeError, GLib.Error):
+            return None
+
+    @staticmethod
+    def _quit_file(g: Game) -> Path:
+        """Arkad writes this file to ask the running game to quit (see mame.QUIT_PLUGIN_LUA)."""
+        folder = STATE_DIR / "quit"
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / g.name
+
+    def launch(self, g: Game, arcade: bool = False):
         if not g.playable or g.name in self.running or not self.binary or not self.home:
+            print(f"arkad: not starting {g.name}: playable={g.playable} running={g.name in self.running} "
+                  f"mame={bool(self.binary)} folder={bool(self.home)}", flush=True)
             return
         sources, cheat_file, env = self._cheat_launch_args(g)
-        cmd = mame.build_command(self.binary, g.name, self.home, STATE_DIR, self.settings.data, sources, cheat_file)
+        prefs = dict(self.settings.data, fullscreen=True) if arcade else self.settings.data
+        cmd = mame.build_command(self.binary, g.name, self.home, STATE_DIR, prefs, sources, cheat_file)
+        quit_file = self._quit_file(g)
+        quit_file.unlink(missing_ok=True)
+        env = dict(env or os.environ, ARKAD_QUIT=str(quit_file))
+        # Vouch for MAME's window, so GNOME lets it take the screen and the keyboard.
+        token = self._activation_token()
+        if token:
+            env["XDG_ACTIVATION_TOKEN"] = token
+            env["DESKTOP_STARTUP_ID"] = token
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                     cwd=STATE_DIR, env=env)
@@ -1179,7 +1279,8 @@ class ArkadWindow(Adw.ApplicationWindow):
         self.settings.record_play(g.name)
         n = len(self.settings.cheats_for(g.name))
         with_cheats = f" with {n} cheat{'s' if n != 1 else ''}" if n else ""
-        self.toast(f"Starting {g.title}{with_cheats}… Tab opens MAME's menu, Esc quits")
+        quit_how = "hold Select + Start or press Esc to quit" if self.pads and self.pads.names() else "Esc quits"
+        self.toast(f"Starting {g.title}{with_cheats}… Tab opens MAME's menu, {quit_how}")
         self.show_details(self.current, keep_versions=True)
         started = time.monotonic()
 
@@ -1191,6 +1292,10 @@ class ArkadWindow(Adw.ApplicationWindow):
 
     def _game_exited(self, g: Game, rc: int, out: str, secs: float):
         self.running.pop(g.name, None)
+        self._quit_file(g).unlink(missing_ok=True)
+        if self.mode.get_visible_child_name() == "arcade":
+            self.arcade.enter(self.arcade.selected())  # Recently Played and play counts changed
+            self.present()
         self._pic_cache.pop(g.name, None)
         if self.current:
             self.show_details(self.current, keep_versions=True)
@@ -1260,6 +1365,10 @@ class ArkadWindow(Adw.ApplicationWindow):
         page.add(lib)
 
         disp = Adw.PreferencesGroup(title="Playing")
+        arcade = Adw.SwitchRow(title="Start in Arcade Mode", subtitle="Open Arkad fullscreen, ready for a gamepad or arcade stick",
+                               active=self.settings["arcade_on_start"])
+        arcade.connect("notify::active", lambda r, _p: self.settings.__setitem__("arcade_on_start", r.get_active()))
+        disp.add(arcade)
         full = Adw.SwitchRow(title="Fullscreen", active=self.settings["fullscreen"])
         full.connect("notify::active", lambda r, _p: self.settings.__setitem__("fullscreen", r.get_active()))
         disp.add(full)

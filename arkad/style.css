@@ -239,3 +239,120 @@ gridview.arcade-grid > child:selected .screen {
   margin: 7px;
   box-shadow: 0 0 8px alpha(@arkad_neon_yellow, 0.6);
 }
+
+/* ---- Arcade mode: fullscreen, for gamepads and arcade sticks --------------- */
+/* Always dark, whatever the desktop style: it's meant for a TV or a cabinet. */
+
+.arcade-mode {
+  background-color: #07070f;
+  background-image: radial-gradient(ellipse at 30% 0%, alpha(@arkad_neon_pink, 0.16), transparent 55%),
+                    radial-gradient(ellipse at 100% 100%, alpha(@arkad_neon_cyan, 0.12), transparent 50%);
+  color: @arkad_phosphor;
+  padding: 26px 48px 22px 48px;
+}
+
+.arcade-mode .am-top { margin-bottom: 22px; }
+.arcade-mode .am-wordmark { font-size: 24pt; letter-spacing: 9px; }
+
+.am-collection {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-weight: 900;
+  font-size: 22pt;
+  letter-spacing: 6px;
+  color: @arkad_neon_yellow;
+  text-shadow: 0 0 10px alpha(@arkad_neon_yellow, 0.45);
+}
+
+.am-clock {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-weight: 800;
+  font-size: 18pt;
+  color: alpha(@arkad_phosphor, 0.6);
+}
+
+.arcade-mode .am-crt { padding: 20px; border-radius: 26px; }
+.arcade-mode .am-crt .screen,
+.arcade-mode .am-crt .scanlines { border-radius: 16px; }
+.arcade-mode .am-crt .marquee { font-size: 34pt; }
+.arcade-mode .am-crt .marquee-maker { font-size: 12pt; }
+
+.am-title {
+  font-weight: 900;
+  font-size: 30pt;
+  margin-top: 8px;
+}
+
+.am-meta {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-size: 14pt;
+  color: alpha(@arkad_phosphor, 0.7);
+}
+
+.am-badge {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-weight: 800;
+  font-size: 11pt;
+  letter-spacing: 2px;
+  padding: 4px 14px;
+  border-radius: 99px;
+  color: #07070f;
+  background: alpha(@arkad_phosphor, 0.8);
+}
+.am-badge.am-ready   { background: @arkad_led_green; }
+.am-badge.am-warning { background: @arkad_led_amber; }
+.am-badge.am-broken  { background: @arkad_led_red; color: white; }
+.am-badge.am-fav     { background: @arkad_neon_yellow; }
+.am-badge.am-cheats  { background: @arkad_neon_cyan; }
+
+.am-pos {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-size: 13pt;
+  color: alpha(@arkad_phosphor, 0.5);
+}
+
+/* The game list */
+.am-list-scroll, .am-list { background: transparent; }
+.am-list > row {
+  padding: 0;
+  margin: 1px 0;
+  border-radius: 12px;
+  background: transparent;
+}
+.am-list > row:selected {
+  background: alpha(@arkad_neon_pink, 0.22);
+  box-shadow: inset 0 0 0 2px alpha(@arkad_neon_pink, 0.85), 0 0 18px alpha(@arkad_neon_pink, 0.35);
+}
+.am-row { padding: 9px 16px; }
+.am-row-title {
+  font-weight: 700;
+  font-size: 15pt;
+  color: alpha(@arkad_phosphor, 0.78);
+}
+.am-list > row:selected .am-row-title { color: white; font-weight: 900; }
+.am-row-year {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-size: 11pt;
+  color: alpha(@arkad_phosphor, 0.45);
+}
+.am-row-star { color: @arkad_neon_yellow; font-size: 13pt; }
+
+/* Hints: button caps */
+.am-hints { margin-top: 20px; }
+.am-key {
+  font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+  font-weight: 900;
+  font-size: 11pt;
+  padding: 3px 10px;
+  border-radius: 8px;
+  color: #07070f;
+  background: alpha(@arkad_phosphor, 0.85);
+}
+.am-top .am-key {
+  background: alpha(@arkad_phosphor, 0.12);
+  color: alpha(@arkad_phosphor, 0.7);
+  font-weight: 700;
+}
+.am-hint {
+  font-size: 12pt;
+  color: alpha(@arkad_phosphor, 0.75);
+}

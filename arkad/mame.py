@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -211,6 +212,62 @@ def classify(name: str, verdict: str | None, problems: list, optional_by_set: di
 # Launching
 
 
+# A tiny MAME plugin that lets Arkad end a game cleanly (high scores and settings saved):
+# MAME ignores SIGTERM, so Arkad drops a file at $ARKAD_QUIT and the plugin exits the game.
+QUIT_PLUGIN_LUA = r"""-- Arkad companion plugin: quit the game when Arkad asks (e.g. Select + Start held on a pad).
+local exports = {
+	name = "arkad_quit",
+	version = "1.0",
+	description = "Arkad: quit the game when Arkad asks",
+	license = "GPL-3.0",
+	author = { name = "Arkad" } }
+
+local plugin = exports
+local subs = {}
+
+function plugin.startplugin()
+	local path = os.getenv("ARKAD_QUIT")
+	if not path then return end
+	local frames = 0
+	subs.frame = emu.add_machine_frame_notifier(function()
+		frames = frames + 1
+		if frames % 15 ~= 0 then return end
+		local f = io.open(path, "r")
+		if f then
+			f:close()
+			os.remove(path)
+			manager.machine:exit()
+		end
+	end)
+end
+
+return exports
+"""
+
+QUIT_PLUGIN_JSON = {
+    "plugin": {
+        "name": "arkad_quit",
+        "description": "Arkad: quit the game when Arkad asks",
+        "version": "1.0",
+        "author": "Arkad",
+        "type": "plugin",
+        "start": "false",
+    }
+}
+
+
+def install_quit_plugin(state_dir: Path) -> Path:
+    """Write the quit plugin into Arkad's data dir; returns the plugins dir."""
+    plugins = state_dir / "plugins"
+    target = plugins / "arkad_quit"
+    target.mkdir(parents=True, exist_ok=True)
+    for name, content in (("init.lua", QUIT_PLUGIN_LUA), ("plugin.json", json.dumps(QUIT_PLUGIN_JSON, indent=2))):
+        p = target / name
+        if not p.exists() or p.read_text() != content:
+            p.write_text(content)
+    return plugins
+
+
 def build_command(binary: str, game: str, home: RomHome, state_dir: Path, prefs: dict,
                   cheat_sources: list[Path] | None = None, cheat_file: Path | None = None) -> list[str]:
     snap = state_dir / "snap"
@@ -244,13 +301,15 @@ def build_command(binary: str, game: str, home: RomHome, state_dir: Path, prefs:
             d = src.with_suffix("") if src.suffix == ".7z" else src
             if str(d) not in dirs:
                 dirs.append(str(d))
-        plugins = ["cheat"] + (["arkad_cheats"] if cheat_file else [])
-        system_plugins = "/usr/share/games/mame/plugins"
-        cmd += [
-            "-cheatpath", ";".join(dirs),
-            "-pluginspath", ";".join(p for p in (system_plugins, str(state_dir / "plugins")) if os.path.isdir(p)),
-            "-plugin", ",".join(plugins),
-        ]
+        cmd += ["-cheatpath", ";".join(dirs)]
+    plugins = ["arkad_quit"]
+    if cheat_sources:
+        plugins += ["cheat"] + (["arkad_cheats"] if cheat_file else [])
+    system_plugins = "/usr/share/games/mame/plugins"
+    cmd += [
+        "-pluginspath", ";".join(p for p in (system_plugins, str(state_dir / "plugins")) if os.path.isdir(p)),
+        "-plugin", ",".join(plugins),
+    ]
     if prefs.get("fullscreen", True):
         cmd.append("-nowindow")
     else:

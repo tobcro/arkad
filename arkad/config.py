@@ -19,6 +19,7 @@ DEFAULTS = {
     "rom_folder": None,
     "mame_binary": None,
     "fullscreen": True,
+    "arcade_on_start": False,  # open straight into arcade mode (for a cabinet)
     "shader": "none",
     "online_pictures": True,  # title/gameplay pictures from Arcade Database
     "fetch_all_pictures": True,  # slowly fill the whole library in the background
